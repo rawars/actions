@@ -1,0 +1,23 @@
+version: 1
+
+tests:
+  - name: Tests de Go
+    image: golang:1.27.2-alpine
+    directory: .
+    timeout_seconds: 300
+    run: |
+      go test -v ./...
+
+build:
+  context: .
+  dockerfile: Dockerfile
+
+deploy:
+  port: 3000
+  # Crea estos recursos en el proyecto antes de referenciarlos:
+  # volumes:
+  #   - name: datos
+  #     target: /data
+  #     read_only: false
+  # networks:
+  #   - servicios
