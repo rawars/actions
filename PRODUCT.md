@@ -43,3 +43,5 @@ Persistence uses a local SQLite database with atomic legacy JSON import, transac
 Per-project retention supports preview, explicit manual cleanup, opt-in hourly batches, protected active/recovery/rollback versions, archived log expiration and conservative owned Docker image cleanup. Volumes, networks, external images and global build caches are excluded. Policies and reports persist in SQLite schema2.
 
 GitHub identity sessions persist encrypted across API restarts for their original maximum eight-hour lifetime, with durable logout/disconnect revocation. Local admin login resolves GitHub authentication before project rendering and preserves deep links during OAuth renewal.
+
+Execution details now use a light stage navigator and multiple expandable log sections with real status/duration, numbered output, literal highlighted search and follow-execution selection that survives polling. Legacy builds/rollbacks expose only their recorded aggregate log, with no invented per-stage history.

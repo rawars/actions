@@ -1,6 +1,6 @@
-# Actions 0.1.3
+# Actions 0.1.4
 
-Primera versión para instalaciones de un solo servidor Linux con Docker.
+Versión para instalaciones de un solo servidor Linux con Docker.
 
 - Interfaz web y API en una imagen para `linux/amd64` y `linux/arm64`.
 - Configuración inicial del administrador desde la web con contraseña de desbloqueo obtenida en el servidor.
@@ -11,12 +11,17 @@ Primera versión para instalaciones de un solo servidor Linux con Docker.
 - Logs, trazas, analítica web/HTTP y retención configurable con vista previa.
 - Sesiones de GitHub cifradas que conservan su vencimiento original al reiniciar Actions.
 
+## Cambios de esta versión
+
+- Visor claro de ejecución con navegación por etapas, secciones desplegables, búsqueda y logs numerados.
+- Estado y duración por etapa, selección conservada entre actualizaciones y controles adaptados a móvil.
+
 ## Instalación
 
 Descarga `compose.release.yaml` y configura un archivo `.env` junto a él:
 
 ```dotenv
-ACTIONS_VERSION=0.1.3
+ACTIONS_VERSION=0.1.4
 ACTIONS_PUBLIC_URL=http://localhost:8080
 ACTIONS_DATA_DIR=/var/lib/actions
 ```
