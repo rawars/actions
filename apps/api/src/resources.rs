@@ -321,6 +321,7 @@ pub async fn configure(
 ) -> Result<Json<Value>> {
     same_origin(&app, &headers)?;
     projects::authorize(&app, headers, &id).await?;
+    let _maintenance = app.inner.maintenance.read().await;
     options.validate()?;
     let _guard = app.inner.resources_lock.lock().await;
     validate_existing(&app, &id, &options).await?;

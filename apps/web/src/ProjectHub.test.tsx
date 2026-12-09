@@ -41,3 +41,10 @@ it('reconnects GitHub back to the current deployment instead of creating a proje
  render(<ProjectHub/>)
  expect(await screen.findByRole('link',{name:'Conectar GitHub'})).toHaveAttribute('href','/api/github/connect?return_to='+encodeURIComponent(path))
 })
+
+it('shows an authentication failure without falsely reporting that the project is missing',async()=>{
+ vi.stubGlobal('fetch',vi.fn(()=>Promise.resolve(new Response(JSON.stringify({error:'La sesión expiró. Conecta GitHub de nuevo.'}),{status:401,headers:{'Content-Type':'application/json'}}))))
+ window.history.replaceState({},'','/projects/project1/deployments/job1');render(<ProjectHub/>);
+ expect(await screen.findByRole('alert')).toHaveTextContent('La sesión expiró')
+ expect(screen.queryByText('No encontramos este proyecto.')).not.toBeInTheDocument()
+})

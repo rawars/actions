@@ -3,10 +3,12 @@ mod analytics;
 mod database;
 mod deployments;
 mod gateway;
+mod github_sessions;
 mod monitoring;
 mod pipeline;
 mod projects;
 mod resources;
+mod retention;
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Query, State},
@@ -41,6 +43,7 @@ struct Inner {
     sessions: Mutex<HashMap<String, Session>>,
     setup_lock: Mutex<()>,
     resources_lock: Mutex<()>,
+    maintenance: RwLock<()>,
     data: PathBuf,
     origin: String,
     secure: bool,
@@ -197,6 +200,7 @@ impl App {
                 sessions: Mutex::new(HashMap::new()),
                 setup_lock: Mutex::new(()),
                 resources_lock: Mutex::new(()),
+                maintenance: RwLock::new(()),
                 http: reqwest::Client::builder()
                     .timeout(Duration::from_secs(20))
                     .redirect(reqwest::redirect::Policy::none())
@@ -259,8 +263,17 @@ impl App {
         let id = cookie(headers, "actions_session").ok_or_else(unauthorized)?;
         let mut sessions = self.inner.sessions.lock().await;
         sessions.retain(|_, s| s.expires > Instant::now());
-        let session = sessions.get(&id).cloned().ok_or_else(unauthorized)?;
+        if let Some(session) = sessions.get(&id).cloned() {
+            return Ok((id, session));
+        }
+        let session = github_sessions::load(self, &id)?.ok_or_else(unauthorized)?;
+        sessions.insert(id.clone(), session.clone());
         Ok((id, session))
+    }
+    async fn invalidate_session(&self, id: &str) -> Result<()> {
+        github_sessions::revoke(self, id)?;
+        self.inner.sessions.lock().await.remove(id);
+        Ok(())
     }
     async fn github(&self, path: &str, token: &str) -> Result<Value> {
         self.decode(
@@ -610,26 +623,27 @@ async fn complete_oauth(app: &App, headers: &HeaderMap, q: Callback) -> Result<R
     let login = user["login"].as_str().ok_or(internal())?.to_owned();
     let age = value["expires_in"].as_u64().unwrap_or(28800).min(28800);
     let id = random();
-    let mut sessions = app.inner.sessions.lock().await;
-    sessions.retain(|_, s| s.expires > Instant::now());
-    if sessions.len() >= 10000 {
+    let session = Session {
+        token,
+        login,
+        user_id: user["id"].as_u64().ok_or_else(internal)?,
+        expires: Instant::now() + Duration::from_secs(age),
+    };
+    {
+        let mut sessions = app.inner.sessions.lock().await;
+        sessions.retain(|_, s| s.expires > Instant::now());
+    }
+    if app.inner.sessions.lock().await.len() >= 10000 {
         return Err(Error(
             StatusCode::SERVICE_UNAVAILABLE,
-            "La instalación alcanzó su límite de sesiones. Inténtalo más tarde.",
+            "La instalación alcanzó su límite de sesiones.",
         ));
     }
     if let Some(previous) = cookie(headers, "actions_session") {
-        sessions.remove(&previous);
+        app.invalidate_session(&previous).await?;
     }
-    sessions.insert(
-        id.clone(),
-        Session {
-            token,
-            login,
-            user_id: user["id"].as_u64().ok_or_else(internal)?,
-            expires: Instant::now() + Duration::from_secs(age),
-        },
-    );
+    github_sessions::save(app, &id, &session, age)?;
+    app.inner.sessions.lock().await.insert(id.clone(), session);
     let mut response = Redirect::to(&flow.return_to).into_response();
     response.headers_mut().append(
         header::SET_COOKIE,
@@ -643,7 +657,7 @@ async fn complete_oauth(app: &App, headers: &HeaderMap, q: Callback) -> Result<R
 async fn disconnect(State(app): State<App>, headers: HeaderMap) -> Result<Response> {
     same_origin(&app, &headers)?;
     if let Some(id) = cookie(&headers, "actions_session") {
-        app.inner.sessions.lock().await.remove(&id);
+        app.invalidate_session(&id).await?;
     }
     Ok((
         [(
@@ -676,7 +690,7 @@ async fn repositories(State(app): State<App>, headers: HeaderMap) -> Result<Json
         Ok(Json(json!({"repositories":repos,"accounts":accounts,"login":session.login,"install_url":format!("https://github.com/apps/{}/installations/new",config.slug)})))
     }.await;
     if matches!(&result, Err(Error(StatusCode::UNAUTHORIZED, _))) {
-        app.inner.sessions.lock().await.remove(&id);
+        app.invalidate_session(&id).await?;
     }
     result
 }
@@ -709,6 +723,14 @@ fn router(app: App) -> Router {
             get(resources::inventory).post(resources::create),
         )
         .route("/api/projects/{id}/container", post(resources::configure))
+        .route(
+            "/api/projects/{id}/retention",
+            get(retention::get).post(retention::save),
+        )
+        .route(
+            "/api/projects/{id}/retention/cleanup",
+            post(retention::clean),
+        )
         .route("/api/projects/{id}/analytics", get(analytics::report))
         .route(
             "/api/projects/{id}/environment",
@@ -814,6 +836,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let analytics_writer = tokio::spawn(analytics::writer(state.clone(), analytics_stopped));
     let poller = tokio::spawn(monitoring::run(state.clone()));
     let deployer = tokio::spawn(deployments::run(state.clone()));
+    let cleaner = tokio::spawn(retention::worker(state.clone()));
     let address = std::env::var("ACTIONS_BIND").unwrap_or("127.0.0.1:3001".into());
     let web = std::env::var("ACTIONS_WEB_DIR").unwrap_or("apps/web/dist".into());
     let app = router(state.clone()).fallback_service(
@@ -848,6 +871,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .await?;
     poller.abort();
     deployer.abort();
+    cleaner.abort();
     for (_, handle) in state.inner.gateways.lock().await.drain() {
         handle.abort();
     }
@@ -1186,6 +1210,7 @@ mod tests {
             .next()
             .unwrap();
         assert!(!session_cookie.contains("user-only-token"));
+        app.inner.sessions.lock().await.clear(); // Simulate API restart; restore from encrypted persistence.
         let repos = router
             .clone()
             .oneshot(

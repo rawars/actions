@@ -39,3 +39,7 @@ Repository pipelines now support versioned actions.yaml/actions.yml tests, image
 Each installation first unlocks with a server-only bootstrap password and creates the local admin account. Admin authentication protects all management APIs before GitHub integration; GitHub sessions remain separate repository authorization. Docker installation packages the frontend/API together with Docker CLI, host networking on Linux and a host Docker socket. Releases are versioned images plus a Compose asset.
 
 Persistence uses a local SQLite database with atomic legacy JSON import, transactional deployment snapshots, separate logs/events tables and online database backups. GitHub credentials and encryption keys remain private files. Deployment operations remain single-host and single-worker; SQLite does not introduce multi-instance scheduling.
+
+Per-project retention supports preview, explicit manual cleanup, opt-in hourly batches, protected active/recovery/rollback versions, archived log expiration and conservative owned Docker image cleanup. Volumes, networks, external images and global build caches are excluded. Policies and reports persist in SQLite schema2.
+
+GitHub identity sessions persist encrypted across API restarts for their original maximum eight-hour lifetime, with durable logout/disconnect revocation. Local admin login resolves GitHub authentication before project rendering and preserves deep links during OAuth renewal.

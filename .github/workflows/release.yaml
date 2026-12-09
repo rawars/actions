@@ -17,6 +17,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: cargo test --locked -p actions-api
+      - run: cargo test --locked -p actions-api docker_cleanup_removes_owned_image -- --ignored
       - run: npm ci
       - run: npm test
       - run: npm run build
@@ -61,4 +62,6 @@ jobs:
       - name: Publish release and installation files
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release create "$GITHUB_REF_NAME" compose.release.yaml --verify-tag --generate-notes
+        run: |
+          sha256sum compose.release.yaml > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" compose.release.yaml SHA256SUMS --verify-tag --notes-file RELEASE_NOTES.md

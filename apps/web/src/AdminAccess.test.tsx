@@ -41,3 +41,28 @@ it('renders the application only after server authentication and handles expired
  expect(await screen.findByRole('heading',{name:'Iniciar sesión'})).toBeInTheDocument()
  expect(screen.queryByText('Application')).not.toBeInTheDocument()
 })
+
+it('renews missing GitHub authentication before mounting the project and preserves the requested route',async()=>{
+ let loggedIn=false
+ vi.stubGlobal('fetch',vi.fn((path:RequestInfo|URL)=>{
+  if(String(path)==='/api/auth/login'){loggedIn=true;return respond({ok:true})}
+  if(String(path)==='/api/github/status')return respond({configured:true,user:null})
+  return respond({configured:true,authenticated:loggedIn,unlocked:false})
+ }))
+ window.history.replaceState({},'','/projects/p/deployments/job?view=logs#build')
+ const navigate=vi.fn(),user=userEvent.setup();render(<AdminAccess navigate={navigate}><p>Application</p></AdminAccess>)
+ await user.type(await screen.findByLabelText('Contraseña'),'disposable-password');await user.click(screen.getByRole('button',{name:'Ingresar'}))
+ expect(navigate).toHaveBeenCalledWith('/api/github/connect?return_to='+encodeURIComponent('/projects/p/deployments/job?view=logs#build'))
+ expect(screen.queryByText('Application')).not.toBeInTheDocument();window.history.replaceState({},'','/')
+})
+it('opens the requested application after login when GitHub authentication is still valid',async()=>{
+ let loggedIn=false
+ vi.stubGlobal('fetch',vi.fn((path:RequestInfo|URL)=>{
+  if(String(path)==='/api/auth/login'){loggedIn=true;return respond({ok:true})}
+  if(String(path)==='/api/github/status')return respond({configured:true,user:{login:'rawars'}})
+  return respond({configured:true,authenticated:loggedIn,unlocked:false})
+ }))
+ const navigate=vi.fn(),user=userEvent.setup();render(<AdminAccess navigate={navigate}><p>Application</p></AdminAccess>)
+ await user.type(await screen.findByLabelText('Contraseña'),'disposable-password');await user.click(screen.getByRole('button',{name:'Ingresar'}))
+ expect(await screen.findByText('Application')).toBeInTheDocument();expect(navigate).not.toHaveBeenCalled()
+})

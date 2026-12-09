@@ -178,6 +178,7 @@ pub async fn register(
 ) -> Result<Json<Value>> {
     same_origin(&app, &headers)?;
     let (_, session) = app.session(&headers).await?;
+    let _maintenance = app.inner.maintenance.read().await;
     let config = app.config().await?;
     if !valid_branch(&body.branch) {
         return Err(bad("Indica una rama válida."));
@@ -329,6 +330,7 @@ pub async fn remove(
 ) -> Result<Json<Value>> {
     same_origin(&app, &headers)?;
     let (_, session) = app.session(&headers).await?;
+    let _maintenance = app.inner.maintenance.read().await;
     let mut store = app.inner.monitoring.lock().await;
     if !store
         .watches
@@ -403,6 +405,7 @@ async fn poll_once(app: &App) -> Result<()> {
             head(app, &token, &watch.full_name, &watch.branch).await
         }
         .await;
+        let _maintenance = app.inner.maintenance.read().await;
         let mut store = app.inner.monitoring.lock().await;
         record(
             app,

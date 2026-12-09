@@ -25,7 +25,7 @@ fn encryption_key(app: &App) -> Result<Vec<u8>> {
     }
     Ok(key)
 }
-fn encrypt(app: &App, key: &str, value: &str) -> Result<Secret> {
+pub(super) fn encrypt(app: &App, key: &str, value: &str) -> Result<Secret> {
     let cipher = Aes256Gcm::new_from_slice(&encryption_key(app)?).map_err(|_| internal())?;
     let mut nonce = [0u8; 12];
     OsRng.fill_bytes(&mut nonce);
@@ -46,7 +46,7 @@ fn encrypt(app: &App, key: &str, value: &str) -> Result<Secret> {
         updated_at: monitoring::now(),
     })
 }
-fn decrypt(app: &App, secret: &Secret) -> Result<String> {
+pub(super) fn decrypt(app: &App, secret: &Secret) -> Result<String> {
     let bytes = URL_SAFE_NO_PAD
         .decode(&secret.ciphertext)
         .map_err(|_| internal())?;

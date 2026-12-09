@@ -29,12 +29,12 @@ pub fn open(data: &Path) -> DbResult<Connection> {
         "PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;",
     )?;
     let current: i64 = connection.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-    if current == 1 {
+    if current == 2 {
         return Ok(connection);
     }
     let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let version: i64 = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-    if version > 1 {
+    if version > 2 {
         return Err("La base de datos requiere una versión más reciente de Actions.".into());
     }
     if version == 0 {
@@ -104,6 +104,14 @@ pub fn open(data: &Path) -> DbResult<Connection> {
             [monitoring::now() as i64],
         )?;
         tx.pragma_update(None, "user_version", 1)?;
+    }
+    if version < 2 {
+        tx.execute_batch("CREATE TABLE retention_policies(project_id TEXT PRIMARY KEY,payload TEXT NOT NULL CHECK(json_valid(payload))); ")?;
+        tx.execute(
+            "INSERT INTO schema_migrations VALUES(2,?1)",
+            [monitoring::now() as i64],
+        )?;
+        tx.pragma_update(None, "user_version", 2)?;
     }
     tx.commit()?;
     Ok(connection)
@@ -420,6 +428,26 @@ mod tests {
     }
 
     #[test]
+    fn upgrades_schema_one_without_changing_existing_deployment_data() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = monitoring::Store::default();
+        store.deployments.push(crate::analytics::tests::job());
+        monitoring_save(dir.path(), &store).unwrap();
+        let c = open(dir.path()).unwrap();
+        c.execute_batch("DROP TABLE retention_policies; DELETE FROM schema_migrations WHERE version=2; PRAGMA user_version=1;").unwrap();
+        let c = open(dir.path()).unwrap();
+        assert_eq!(
+            c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            2
+        );
+        assert_eq!(
+            serde_json::to_value(monitoring_load(dir.path()).unwrap()).unwrap(),
+            serde_json::to_value(store).unwrap()
+        );
+    }
+
+    #[test]
     fn malformed_import_can_be_retried_and_future_schema_is_rejected() {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join("monitoring.json"), "not JSON").unwrap();
@@ -440,4 +468,18 @@ mod tests {
         connection.pragma_update(None, "user_version", 99).unwrap();
         assert!(open(dir.path()).is_err());
     }
+}
+
+pub fn monitoring_save_with_retention(
+    data: &Path,
+    value: &monitoring::Store,
+    project: &str,
+    report: &Value,
+) -> DbResult<()> {
+    let mut connection = open(data)?;
+    let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    write_monitoring(&tx, &serde_json::to_value(value)?)?;
+    tx.execute("INSERT INTO retention_policies VALUES(?1,?2) ON CONFLICT(project_id) DO UPDATE SET payload=excluded.payload",params![project,report.to_string()])?;
+    tx.commit()?;
+    Ok(())
 }

@@ -103,6 +103,8 @@ pub struct Deployment {
     pub pipeline: Option<pipeline::Run>,
     #[serde(default)]
     pub rollback_of: Option<String>,
+    #[serde(default)]
+    pub logs_expired: bool,
 }
 impl Deployment {
     pub fn queued(watch: &Watch, sha: &str, options: Options) -> Self {
@@ -126,6 +128,7 @@ impl Deployment {
             environment: vec![],
             pipeline: None,
             rollback_of: None,
+            logs_expired: false,
         }
     }
 }
@@ -466,7 +469,7 @@ async fn deploy(app: &App, job: &Deployment, watch: &Watch) -> Result<()> {
             if !dockerfile.is_file(){return Err(bad("No se encontró el Dockerfile en el directorio configurado."));}
             let image=format!("actions-build:{}",job.id);
             update(app,&job.id,Some("building"),Some("Construyendo imagen Docker. Los tests definidos en el Dockerfile se ejecutan durante esta etapa.".into())).await?;
-            let mut args=strings(&["build","--progress=plain","--label","actions.managed=true","--label",&format!("actions.project={}",job.watch_id),"-t",&image,"-f",dockerfile.to_str().ok_or_else(internal)?]);
+            let mut args=strings(&["build","--progress=plain","--label","actions.managed=true","--label",&format!("actions.project={}",job.watch_id),"--label",&format!("actions.installation={}",app.inner.instance_id),"--label",&format!("actions.deployment={}",job.id),"-t",&image,"-f",dockerfile.to_str().ok_or_else(internal)?]);
             if let Some(target)=job.pipeline.as_ref().and_then(|p|p.definition.build.target.as_ref()){args.extend(strings(&["--target",target]));}
             args.push(context.to_str().ok_or_else(internal)?.into());command(app,&job.id,&args,900).await?;
             image
@@ -495,7 +498,7 @@ async fn deploy(app: &App, job: &Deployment, watch: &Watch) -> Result<()> {
         }
         update(app,&job.id,Some("starting"),Some("Iniciando el contenedor candidato.".into())).await?;
         let env_file=projects::runtime_file(app,&job)?;
-        let mut run_args=strings(&["run","-d","--name",&name,"--label","actions.managed=true","--label",&format!("actions.watch={}",job.watch_id),"--restart","unless-stopped","--read-only","--tmpfs","/tmp:rw,noexec,nosuid,size=64m","--cap-drop","ALL","--security-opt","no-new-privileges","--memory","256m","--cpus","1","--pids-limit","128","--log-opt","max-size=10m","--log-opt","max-file=3","-e",&format!("PORT={}",job.options.port),"-p",&format!("127.0.0.1::{}",job.options.port),&image_id]);
+        let mut run_args=strings(&["run","-d","--name",&name,"--label","actions.managed=true","--label",&format!("actions.watch={}",job.watch_id),"--label",&format!("actions.installation={}",app.inner.instance_id),"--restart","unless-stopped","--read-only","--tmpfs","/tmp:rw,noexec,nosuid,size=64m","--cap-drop","ALL","--security-opt","no-new-privileges","--memory","256m","--cpus","1","--pids-limit","128","--log-opt","max-size=10m","--log-opt","max-file=3","-e",&format!("PORT={}",job.options.port),"-p",&format!("127.0.0.1::{}",job.options.port),&image_id]);
         run_args.splice(1..1,resources::run_flags(app,&job.watch_id,&job.options));
         if let Some(file)=&env_file {run_args.splice(1..1,strings(&["--env-file",file.path.to_str().ok_or_else(internal)?]));}
         command(app,&job.id,&run_args,60).await?;
@@ -658,6 +661,7 @@ pub async fn recover(app: &App) -> std::result::Result<(), Box<dyn std::error::E
 }
 pub async fn run(app: App) {
     loop {
+        let maintenance = app.inner.maintenance.read().await;
         let work = {
             let store = app.inner.monitoring.lock().await;
             store
@@ -685,6 +689,7 @@ pub async fn run(app: App) {
                 );
             }
         } else {
+            drop(maintenance);
             tokio::time::sleep(Duration::from_secs(2)).await;
         }
     }
@@ -739,6 +744,7 @@ async fn enqueue_previous(
 ) -> Result<Json<Value>> {
     same_origin(&app, &headers)?;
     let (_, session) = app.session(&headers).await?;
+    let _maintenance = app.inner.maintenance.read().await;
     let original = app
         .inner
         .monitoring

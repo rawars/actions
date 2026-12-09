@@ -249,6 +249,9 @@ pub async fn login(
 }
 pub async fn logout(State(app): State<App>, headers: HeaderMap) -> Result<Response> {
     same_origin(&app, &headers)?;
+    if let Some(token) = cookie(&headers, "actions_session") {
+        app.invalidate_session(&token).await?;
+    }
     if let Some(token) = cookie(&headers, "actions_admin") {
         app.inner
             .admin
@@ -256,9 +259,6 @@ pub async fn logout(State(app): State<App>, headers: HeaderMap) -> Result<Respon
             .await
             .sessions
             .remove(&digest(&token));
-    }
-    if let Some(token) = cookie(&headers, "actions_session") {
-        app.inner.sessions.lock().await.remove(&token);
     }
     let mut response = Json(json!({"ok":true})).into_response();
     response
