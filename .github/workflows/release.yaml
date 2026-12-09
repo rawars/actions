@@ -48,6 +48,7 @@ jobs:
         id: meta
         with:
           images: ghcr.io/${{ github.repository }}
+          flavor: latest=false
           tags: |
             type=semver,pattern={{version}},suffix=-${{ matrix.arch }}
       - uses: docker/build-push-action@v6
@@ -63,9 +64,11 @@ jobs:
           cache-to: type=gha,mode=max,scope=release-${{ matrix.arch }}
       - name: Check the native image starts
         env:
-          IMAGE: ${{ steps.meta.outputs.tags }}
+          IMAGE: ghcr.io/${{ github.repository }}
+          ARCH: ${{ matrix.arch }}
         run: |
-          docker run -d --name actions-release-smoke --network host "$IMAGE"
+          version="${GITHUB_REF_NAME#v}"
+          docker run -d --name actions-release-smoke --network host "$IMAGE:$version-$ARCH"
           trap 'docker stop actions-release-smoke >/dev/null; docker rm actions-release-smoke >/dev/null' EXIT
           for attempt in $(seq 1 30); do
             if curl --fail --silent http://127.0.0.1:8080/api/health; then exit 0; fi
