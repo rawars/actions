@@ -78,31 +78,17 @@ pub(super) fn now() -> u64 {
         .as_secs()
 }
 pub fn load(dir: &Path) -> std::result::Result<Store, Box<dyn std::error::Error>> {
-    match fs::read(dir.join("monitoring.json")) {
-        Ok(data) => Ok(serde_json::from_slice(&data)?),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Store::default()),
-        Err(e) => Err(e.into()),
-    }
+    database::monitoring_load(dir).map_err(|e| e as Box<dyn std::error::Error>)
 }
 pub(super) fn commit(app: &App, current: &mut Store, next: Store) -> Result<()> {
-    let path = app.inner.data.join("monitoring.json");
-    let temporary = app.inner.data.join(format!("monitoring-{}.tmp", random()));
-    private_file(
-        &temporary,
-        &serde_json::to_vec(&next).map_err(|_| internal())?,
-    )
-    .map_err(|error| {
-        eprintln!("No se pudo escribir el estado de supervisión: {error}");
+    database::monitoring_save(&app.inner.data, &next).map_err(|error| {
+        eprintln!("No se pudo guardar SQLite: {error}");
         internal()
     })?;
-    if let Err(error) = fs::rename(&temporary, &path) {
-        eprintln!("No se pudo publicar el estado de supervisión: {error}");
-        let _ = fs::remove_file(temporary);
-        return Err(internal());
-    }
     *current = next;
     Ok(())
 }
+
 fn valid_branch(branch: &str) -> bool {
     !branch.is_empty()
         && branch.len() <= 255

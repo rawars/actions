@@ -1,0 +1,11 @@
+.git
+node_modules
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+target
+.actions-data
+.env
+.env.*
+!*.example
+.DS_Store

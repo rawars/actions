@@ -1,4 +1,6 @@
+mod admin;
 mod analytics;
+mod database;
 mod deployments;
 mod gateway;
 mod monitoring;
@@ -33,6 +35,7 @@ struct App {
     inner: Arc<Inner>,
 }
 struct Inner {
+    admin: Mutex<admin::Access>,
     config: RwLock<Option<Config>>,
     pending: Mutex<HashMap<String, Flow>>,
     sessions: Mutex<HashMap<String, Session>>,
@@ -48,6 +51,7 @@ struct Inner {
     github_base: String,
     monitoring: Mutex<monitoring::Store>,
     analytics: Mutex<analytics::Store>,
+    analytics_write: Mutex<()>,
     gateways: Mutex<HashMap<String, tokio::task::AbortHandle>>,
 }
 #[derive(Clone, Serialize, Deserialize)]
@@ -187,6 +191,7 @@ impl App {
                 data,
                 setup_key,
                 instance_id,
+                admin: Mutex::new(admin::Access::default()),
                 config: RwLock::new(config),
                 pending: Mutex::new(HashMap::new()),
                 sessions: Mutex::new(HashMap::new()),
@@ -202,6 +207,7 @@ impl App {
                 github_base: "https://github.com".into(),
                 monitoring: Mutex::new(monitoring::Store::default()),
                 analytics: Mutex::new(analytics::Store::default()),
+                analytics_write: Mutex::new(()),
                 gateways: Mutex::new(HashMap::new()),
             }),
         }
@@ -323,7 +329,7 @@ async fn status(State(app): State<App>, headers: HeaderMap) -> Json<Value> {
         .ok()
         .map(|(_, s)| json!({"login":s.login}));
     Json(
-        json!({"configured":config.is_some(),"public_url":app.inner.origin,"app_slug":config.as_ref().map(|c| &c.slug),"user":user,"detection":config.as_ref().map(|c| &c.detection).unwrap_or(&monitoring::Settings::default())}),
+        json!({"admin_authenticated":admin::authenticated(&app,&headers).await,"configured":config.is_some(),"public_url":app.inner.origin,"app_slug":config.as_ref().map(|c| &c.slug),"user":user,"detection":config.as_ref().map(|c| &c.detection).unwrap_or(&monitoring::Settings::default())}),
     )
 }
 #[derive(Deserialize)]
@@ -346,7 +352,7 @@ async fn setup(
         .unwrap_or("");
     let expected = Sha256::digest(app.inner.setup_key.as_bytes());
     let actual = Sha256::digest(supplied.as_bytes());
-    if !bool::from(expected.ct_eq(&actual)) {
+    if !bool::from(expected.ct_eq(&actual)) && !admin::authenticated(&app, &headers).await {
         return Err(Error(
             StatusCode::FORBIDDEN,
             "La clave de instalación no es válida.",
@@ -676,6 +682,11 @@ async fn repositories(State(app): State<App>, headers: HeaderMap) -> Result<Json
 }
 fn router(app: App) -> Router {
     Router::new()
+        .route("/api/auth/status", get(admin::status))
+        .route("/api/auth/unlock", post(admin::unlock))
+        .route("/api/auth/setup", post(admin::setup))
+        .route("/api/auth/login", post(admin::login))
+        .route("/api/auth/logout", post(admin::logout))
         .route("/api/health", get(|| async { Json(json!({"ok":true})) }))
         .route("/api/github/status", get(status))
         .route("/api/github/setup", post(setup))
@@ -735,6 +746,45 @@ fn router(app: App) -> Router {
 }
 #[tokio::main]
 async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.len() == 3 && args[0] == "database" && args[1] == "backup" {
+        let data =
+            PathBuf::from(std::env::var("ACTIONS_DATA_DIR").unwrap_or(".actions-data".into()));
+        database::backup(&data, Path::new(&args[2])).map_err(|e| e.to_string())?;
+        println!("Copia SQLite creada.");
+        return Ok(());
+    }
+    if !args.is_empty() {
+        if args == ["admin", "initial-password"] {
+            let data =
+                PathBuf::from(std::env::var("ACTIONS_DATA_DIR").unwrap_or(".actions-data".into()));
+            if database::admin_load(&data)
+                .map_err(|e| e.to_string())?
+                .is_some()
+            {
+                return Err("El administrador ya está configurado; la contraseña inicial está deshabilitada.".into());
+            }
+            println!(
+                "{}",
+                fs::read_to_string(data.join("initial-admin-password"))?.trim()
+            );
+            return Ok(());
+        }
+        if args == ["admin", "reset-password"] {
+            let data =
+                PathBuf::from(std::env::var("ACTIONS_DATA_DIR").unwrap_or(".actions-data".into()));
+            let mut password = String::new();
+            std::io::Read::read_to_string(&mut std::io::stdin().lock(), &mut password)?;
+            admin::reset_password(&data, password.trim_end_matches(['\r', '\n']).into()).await?;
+            println!(
+                "Contraseña actualizada. Reinicia Actions para cerrar las sesiones anteriores."
+            );
+            return Ok(());
+        }
+        return Err(
+            "Uso: actions-api [admin initial-password | admin reset-password < contraseña]".into(),
+        );
+    }
     let public =
         origin(&std::env::var("ACTIONS_PUBLIC_URL").unwrap_or("http://localhost:5175".into()))?;
     let data = PathBuf::from(std::env::var("ACTIONS_DATA_DIR").unwrap_or(".actions-data".into()));
@@ -755,6 +805,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     }
     resources::load_installation_id(&data)?;
     let state = App::new(data.clone(), public.clone(), setup_key, config);
+    *state.inner.admin.lock().await = admin::load(&data)?;
     *state.inner.monitoring.lock().await = monitoring::load(&data)?;
     *state.inner.analytics.lock().await = analytics::load(&data)?;
     deployments::recover(&state).await?;
@@ -770,14 +821,28 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
             tower_http::services::ServeFile::new(format!("{web}/index.html")),
         ),
     );
+    let app = admin::protect(state.clone(), app);
     let listener = tokio::net::TcpListener::bind(&address).await?;
     println!("Actions API en {address}; origen público: {public}");
     println!(
         "La clave de instalación está en {}. No la compartas con los usuarios.",
         key_path.display()
     );
+    if data.join("initial-admin-password").exists() {
+        println!(
+            "Desbloquea Actions con la contraseña inicial. Ejecuta: actions-api admin initial-password"
+        );
+    }
     axum::serve(listener, app)
         .with_graceful_shutdown(async {
+            #[cfg(unix)]
+            {
+                let mut terminate =
+                    tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+                        .expect("No se pudo registrar SIGTERM");
+                tokio::select! { _=tokio::signal::ctrl_c()=>{}, _=terminate.recv()=>{} }
+            }
+            #[cfg(not(unix))]
             let _ = tokio::signal::ctrl_c().await;
         })
         .await?;

@@ -438,3 +438,14 @@ main.hub-main { max-width: 1400px; margin: 0 auto; padding: 36px 32px 45px; }
 .dialog-close:hover { color:var(--foreground); background:var(--muted); }
 .dialog-content .pipeline-example-heading { margin-top:24px; }
 @media(max-width:620px) { .dialog-content { padding:20px 16px; max-height:calc(100dvh - 24px); }.dialog-title { font-size:17px; }.dialog-close { top:13px; right:12px; } }
+
+.admin-access { min-height: 100dvh; padding: 32px; }
+.admin-access > .brand { display: inline-flex; align-items: center; gap: 9px; text-decoration: none; color: #171717; }
+.admin-access-main { max-width: 440px; margin: clamp(40px, 12vh, 120px) auto 0; padding: 0; }
+.admin-access-main h1 { font-size: 28px; }
+.admin-access-main > p { color: #646464; line-height: 1.6; margin: 12px 0 28px; }
+.admin-access-main .field-error { color: #171717; }
+.admin-command { white-space: pre-wrap; overflow-wrap: anywhere; background: #f0f0f0; border-radius: 6px; padding: 16px; font-size: 12px; line-height: 1.7; margin: 24px 0; }
+.admin-session { position: fixed; bottom: 12px; left: 16px; display: flex; align-items: center; gap: 5px; font-size: 11px; background: #fafafa; z-index: 10; }
+.admin-session p { max-width: 200px; }
+@media(max-width:620px) { .admin-access { padding: 24px 20px; } .admin-session { position: static; padding: 12px 16px; } }

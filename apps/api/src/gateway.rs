@@ -446,7 +446,8 @@ mod tests {
             501
         );
         analytics::flush(&app).await.unwrap();
-        let saved = fs::read_to_string(app.inner.data.join("analytics.json")).unwrap();
+        let saved =
+            serde_json::to_string(&database::analytics_load(&app.inner.data).unwrap()).unwrap();
         let events: Value = serde_json::from_str(&saved).unwrap();
         assert_eq!(events["events"].as_array().unwrap().len(), 3);
         assert!(!saved.contains("not-stored"));

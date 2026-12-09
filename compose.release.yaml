@@ -1,0 +1,14 @@
+# Usage: ACTIONS_VERSION=0.1.0 docker compose -f compose.release.yaml up -d
+services:
+  actions:
+    image: ghcr.io/rawars/actions:${ACTIONS_VERSION:?Set ACTIONS_VERSION to a published release tag}
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      ACTIONS_BIND: 127.0.0.1:8080
+      ACTIONS_PUBLIC_URL: ${ACTIONS_PUBLIC_URL:-http://localhost:8080}
+      ACTIONS_DATA_DIR: ${ACTIONS_DATA_DIR:-/var/lib/actions}
+    volumes:
+      - ${ACTIONS_DATA_DIR:-/var/lib/actions}:${ACTIONS_DATA_DIR:-/var/lib/actions}
+      - /var/run/docker.sock:/var/run/docker.sock
+    stop_grace_period: 30s

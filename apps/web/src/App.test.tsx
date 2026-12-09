@@ -66,3 +66,13 @@ it('lets an administrator choose a polling interval without configuring webhooks
  expect(screen.getByText('Consulta cada 10 min')).toBeInTheDocument()
  expect(screen.queryByText(/Webhook/)).not.toBeInTheDocument()
 })
+
+it('allows an authenticated local admin to register GitHub without another setup key', async () => {
+ vi.mocked(fetch).mockImplementation(path => String(path).endsWith('/status') ? respond({...ready,configured:false,user:null,admin_authenticated:true}) : respond({error:'Registration test reached the API'},400))
+ const user=userEvent.setup();render(<GitHubSetup/>)
+ await user.click(await screen.findByRole('button',{name:'Continuar'}))
+ expect(screen.queryByLabelText('Clave de instalación')).not.toBeInTheDocument()
+ expect(screen.getByRole('button',{name:'Registrar en GitHub'})).toBeEnabled()
+ await user.click(screen.getByRole('button',{name:'Registrar en GitHub'}))
+ expect(await screen.findByRole('alert')).toHaveTextContent('Registration test reached the API')
+})

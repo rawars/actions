@@ -20,6 +20,8 @@ flate2 = "1"
 tar = "0.4"
 aes-gcm = "0.10"
 serde-saphyr = "3"
+argon2 = "0.5"
+rusqlite = { version = "0.43.0", features = ["bundled", "backup"] }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

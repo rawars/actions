@@ -37,11 +37,7 @@ pub struct Store {
     rates: HashMap<String, (u64, usize)>,
 }
 pub fn load(data: &Path) -> std::result::Result<Store, Box<dyn std::error::Error>> {
-    let mut store: Store = match fs::read(data.join("analytics.json")) {
-        Ok(bytes) => serde_json::from_slice(&bytes)?,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Store::default(),
-        Err(e) => return Err(e.into()),
-    };
+    let mut store = database::analytics_load(data).map_err(|e| e as Box<dyn std::error::Error>)?;
     let before = store.events.len();
     store
         .events
@@ -54,6 +50,7 @@ pub fn load(data: &Path) -> std::result::Result<Store, Box<dyn std::error::Error
     Ok(store)
 }
 pub async fn flush(app: &App) -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let _writer = app.inner.analytics_write.lock().await;
     let bytes = {
         let mut store = app.inner.analytics.lock().await;
         let before = store.events.len();
@@ -69,20 +66,12 @@ pub async fn flush(app: &App) -> std::result::Result<(), Box<dyn std::error::Err
         store.dirty = false;
         bytes
     };
-    let path = app.inner.data.join("analytics.json");
-    let outcome = tokio::task::spawn_blocking(move || {
-        let temporary = path.with_extension(format!("{}.tmp", random()));
-        private_file(&temporary, &bytes)?;
-        let result = fs::rename(&temporary, path);
-        if result.is_err() {
-            let _ = fs::remove_file(temporary);
-        }
-        result
-    })
-    .await?;
+    let path = app.inner.data.clone();
+    let outcome =
+        tokio::task::spawn_blocking(move || database::analytics_save(&path, &bytes)).await?;
     if let Err(error) = outcome {
         app.inner.analytics.lock().await.dirty = true;
-        return Err(error.into());
+        return Err(error);
     }
     Ok(())
 }
@@ -394,13 +383,13 @@ pub(crate) mod tests {
         flush(&app).await.unwrap();
         let restored = load(dir.path()).unwrap();
         assert_eq!(restored.events.len(), 4);
-        let stored = fs::read_to_string(dir.path().join("analytics.json")).unwrap();
+        let stored = serde_json::to_string(&database::analytics_load(dir.path()).unwrap()).unwrap();
         assert!(!stored.contains("private"));
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             assert_eq!(
-                fs::metadata(dir.path().join("analytics.json"))
+                fs::metadata(dir.path().join("actions.sqlite3"))
                     .unwrap()
                     .permissions()
                     .mode()
