@@ -678,6 +678,17 @@ mod tests {
         docker(&["create", "--name", &consumer, &image, "true"])
             .await
             .unwrap();
+        // BuildKit may keep base layers only in its cache on a clean Docker engine.
+        let pull = Command::new("docker")
+            .args(["pull", "busybox:1.37"])
+            .output()
+            .await
+            .unwrap();
+        assert!(
+            pull.status.success(),
+            "{}",
+            String::from_utf8_lossy(&pull.stderr)
+        );
         let external_id = docker(&["image", "inspect", "--format", "{{.Id}}", "busybox:1.37"])
             .await
             .unwrap()

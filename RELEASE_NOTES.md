@@ -1,4 +1,4 @@
-# Actions 0.1.0
+# Actions 0.1.1
 
 Primera versión para instalaciones de un solo servidor Linux con Docker.
 
@@ -16,7 +16,7 @@ Primera versión para instalaciones de un solo servidor Linux con Docker.
 Descarga `compose.release.yaml` y configura un archivo `.env` junto a él:
 
 ```dotenv
-ACTIONS_VERSION=0.1.0
+ACTIONS_VERSION=0.1.1
 ACTIONS_PUBLIC_URL=http://localhost:8080
 ACTIONS_DATA_DIR=/var/lib/actions
 ```
