@@ -1,4 +1,4 @@
-# Actions 0.1.1
+# Actions 0.1.2
 
 Primera versión para instalaciones de un solo servidor Linux con Docker.
 
@@ -16,7 +16,7 @@ Primera versión para instalaciones de un solo servidor Linux con Docker.
 Descarga `compose.release.yaml` y configura un archivo `.env` junto a él:
 
 ```dotenv
-ACTIONS_VERSION=0.1.1
+ACTIONS_VERSION=0.1.2
 ACTIONS_PUBLIC_URL=http://localhost:8080
 ACTIONS_DATA_DIR=/var/lib/actions
 ```
@@ -30,4 +30,4 @@ Abre la interfaz y usa la contraseña inicial para configurar el administrador. 
 
 Conserva `/var/lib/actions` y los volúmenes de las aplicaciones. No ejecutes varias instancias contra el mismo directorio. La limpieza automática empieza desactivada; no elimina volúmenes ni redes. Las actualizaciones desde el esquema SQLite 1 migran al 2; guarda una copia de los datos antes de actualizar y no uses una versión anterior sobre un esquema incompatible.
 
-Los despliegues y el rollback se comprobaron en Ubuntu `amd64`. La publicación compila ambas arquitecturas; no se ha comprobado una instalación real en un servidor `arm64`.
+Los despliegues y el rollback se comprobaron en Ubuntu `amd64`. La publicación compila y comprueba el arranque de ambas arquitecturas en runners nativos; no se ha comprobado una instalación real en un servidor `arm64`.
